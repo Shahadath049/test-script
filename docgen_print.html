@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Vector Classes — Document</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{font-family:'Calibri','Arial',sans-serif;background:#e8ecf0;}
+    .toolbar{position:fixed;top:0;left:0;right:0;z-index:100;background:#1a3a6b;color:#fff;
+      padding:10px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+      box-shadow:0 2px 8px rgba(0,0,0,.3);}
+    .toolbar h3{font-size:15px;font-weight:700;flex:1;min-width:0;white-space:nowrap;
+      overflow:hidden;text-overflow:ellipsis;}
+    .toolbar button{background:#fff;color:#1a3a6b;border:none;border-radius:6px;
+      padding:7px 18px;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap;}
+    .toolbar button:hover{background:#e0eaff;}
+    .close-btn{background:#e74c3c !important;color:#fff !important;}
+    .doc-count{font-size:12px;color:#aac4f8;white-space:nowrap;}
+    .pages-wrap{padding:70px 20px 40px;}
+    .doc-page{width:210mm;min-height:297mm;margin:0 auto 24px;background:#fff;
+      padding:14mm 12mm 10mm;position:relative;overflow:hidden;
+      box-shadow:0 4px 18px rgba(0,0,0,.15);page-break-after:always;}
+    .doc-page:last-child{page-break-after:auto;}
+    .watermark{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+      width:160mm;opacity:0.06;pointer-events:none;z-index:0;}
+    .doc-content{position:relative;z-index:1;}
+    .att-header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:3px;}
+    .att-header span{font-size:11pt;font-weight:700;}
+    .att-note{font-size:8.5pt;font-style:italic;color:#333;margin-bottom:8px;}
+    .exam-title-row{text-align:center;margin-bottom:6px;}
+    .exam-title-row .main-title{font-size:13pt;font-weight:700;}
+    .exam-title-row .sig-title{font-size:16pt;font-weight:700;text-decoration:underline;}
+    .exam-meta{display:flex;gap:24px;font-size:10pt;font-weight:700;margin-bottom:3px;flex-wrap:wrap;}
+    .exam-note{font-size:8.5pt;font-style:italic;margin-bottom:8px;}
+    table{width:100%;border-collapse:collapse;font-size:9.5pt;}
+    table th,table td{border:1px solid #333;padding:0;text-align:center;vertical-align:middle;}
+    .tbl-header th{font-size:12pt;font-weight:900;padding:10px 4px;background:#fff;}
+    .tbl-header th.col-id{width:22mm;}
+    .tbl-header th.col-name{width:52mm;text-align:left;padding-left:6px;}
+    .tbl-header th.col-att{width:11.5mm;}
+    .tbl-body td{height:9mm;font-size:9pt;}
+    .tbl-body td.col-id{width:22mm;font-size:8pt;}
+    .tbl-body td.col-name{width:52mm;text-align:left;padding-left:6px;font-size:9pt;}
+    .tbl-body td.col-att{width:11.5mm;}
+    .tbl-header th.col-sig{width:44mm;}
+    .tbl-header th.col-mcq{width:16mm;}
+    .tbl-header th.col-cq{width:16mm;}
+    .tbl-header th.col-total{width:18mm;}
+    .tbl-body td.col-sig{width:44mm;}
+    .tbl-header th.col-date{width:36mm;}
+    .tbl-body td.col-date{width:36mm;height:11mm;}
+    .tbl-body td.col-topic{text-align:left;}
+    @media print{
+      @page{size:A4 portrait;margin:0;}
+      body{background:#fff;}
+      .toolbar{display:none !important;}
+      .pages-wrap{padding:0;}
+      .doc-page{margin:0;box-shadow:none;width:210mm;min-height:297mm;
+        padding:14mm 12mm 10mm;page-break-after:always;}
+    }
+  </style>
+</head>
+<body>
+
+<div class="toolbar">
+  <h3 id="toolbar-title">Vector Classes — Document</h3>
+  <span class="doc-count" id="doc-count"></span>
+  <button onclick="window.print()">🖨 Print</button>
+  <button class="close-btn" onclick="window.close()">✕ Close</button>
+</div>
+
+<div class="pages-wrap" id="pages-wrap"></div>
+
+<script>
+// ── Data is baked in server-side by doGet — no fetch needed ──────
+var DATA    = <?!= DOC_DATA ?>;
+var DOCTYPE = <?!= JSON.stringify(DOCTYPE) ?>;
+
+(function init() {
+  if (DATA.error) {
+    document.getElementById('pages-wrap').innerHTML =
+      '<div style="padding:80px 40px;text-align:center;color:red;font-size:16px;">⚠️ ' +
+      esc(DATA.error) + '</div>';
+    return;
+  }
+  var pages = [];
+  if      (DOCTYPE === 'attendance') pages = buildAttendance(DATA);
+  else if (DOCTYPE === 'exam')       pages = buildExam(DATA);
+  else if (DOCTYPE === 'topic')      pages = buildTopic(DATA);
+
+  document.getElementById('pages-wrap').innerHTML = pages.join('');
+
+  var lbl = {attendance:'Attendance',exam:'Exam Signature',topic:'Topic Log'}[DOCTYPE]||DOCTYPE;
+  document.getElementById('toolbar-title').textContent =
+    'VC ' + lbl + ': ' + DATA.batchName + (DATA.subject ? ' / ' + DATA.subject : '');
+  document.getElementById('doc-count').textContent =
+    pages.length + ' page(s)  •  ' + DATA.students.length + ' students';
+  document.title = 'VC ' + lbl + ' — ' + DATA.batchName;
+})();
+
+// ── Attendance ────────────────────────────────────────────────────
+function buildAttendance(data) {
+  var PER=18,TCOLS=13,pages=[],students=data.students;
+  var np=Math.max(1,Math.ceil(students.length/PER));
+  var thCols='',tdCols='';
+  for(var c=0;c<TCOLS;c++){thCols+='<th class="col-att"></th>';tdCols+='<td class="col-att"></td>';}
+  for(var p=0;p<np;p++){
+    var chunk=students.slice(p*PER,(p+1)*PER);
+    while(chunk.length<PER)chunk.push(null);
+    var rows=chunk.map(function(s){
+      return '<tr class="tbl-body"><td class="col-id">'+(s?esc(s.id):'')+
+        '</td><td class="col-name">'+(s?esc(s.name):'')+
+        '</td>'+tdCols+'</tr>';
+    }).join('');
+    pages.push(pg(
+      hdr(data)+note()+
+      '<table><tr class="tbl-header"><th class="col-id">ID</th>'+
+      '<th class="col-name">NAME</th>'+thCols+'</tr>'+rows+'</table>'
+    ));
+  }
+  return pages;
+}
+
+// ── Exam ──────────────────────────────────────────────────────────
+function buildExam(data) {
+  var PER=18,pages=[],students=data.students;
+  var np=Math.max(1,Math.ceil(students.length/PER));
+  var yr=data.month?data.month.split(' ').pop():new Date().getFullYear();
+  for(var p=0;p<np;p++){
+    var chunk=students.slice(p*PER,(p+1)*PER);
+    while(chunk.length<PER)chunk.push(null);
+    var rows=chunk.map(function(s){
+      return '<tr class="tbl-body"><td class="col-id">'+(s?esc(s.id):'')+
+        '</td><td class="col-name">'+(s?esc(s.name):'')+
+        '</td><td class="col-sig"></td><td class="col-mcq"></td>'+
+        '<td class="col-cq"></td><td class="col-total"></td></tr>';
+    }).join('');
+    pages.push(pg(
+      '<div class="exam-title-row">'+
+        '<div class="main-title">HSC MODEL TEST - '+esc(yr)+'</div>'+
+        '<div class="sig-title">Signature Sheet</div>'+
+      '</div>'+
+      '<div class="exam-meta">'+
+        '<span>Batch: <span style="font-weight:400">'+esc(data.batchName)+'</span></span>'+
+        '<span>Subject: <span style="font-weight:400">'+esc(data.subject||'')+'</span></span>'+
+        '<span>Date: <span style="font-weight:400;min-width:28mm;display:inline-block;border-bottom:1px solid #333;">&nbsp;</span></span>'+
+        '<span>TPS: <span style="font-weight:400;min-width:20mm;display:inline-block;border-bottom:1px solid #333;">&nbsp;</span></span>'+
+      '</div>'+
+      note()+
+      '<table><tr class="tbl-header"><th class="col-id">ID</th><th class="col-name">NAME</th>'+
+      '<th class="col-sig">Signature</th><th class="col-mcq">MCQ</th>'+
+      '<th class="col-cq">CQ</th><th class="col-total">Total</th></tr>'+
+      rows+'</table>'
+    ));
+  }
+  return pages;
+}
+
+// ── Topic ─────────────────────────────────────────────────────────
+function buildTopic(data) {
+  var rows='';
+  for(var i=0;i<18;i++) rows+='<tr class="tbl-body"><td class="col-date"></td><td class="col-topic"></td></tr>';
+  return [pg(
+    hdr(data)+'<div class="att-note">[Topic Log — fill in the date and topic covered each class]</div>'+
+    '<table><tr class="tbl-header"><th class="col-date">DATE</th>'+
+    '<th class="col-topic">TOPIC / CLASS NOTES</th></tr>'+rows+'</table>'
+  )];
+}
+
+// ── Helpers ───────────────────────────────────────────────────────
+function pg(inner){
+  return '<div class="doc-page">'+wm()+
+    '<div class="doc-content">'+inner+'</div></div>';
+}
+function hdr(data){
+  return '<div class="att-header">'+
+    '<span>'+(data.subject?'Subject: <b>'+esc(data.subject)+'</b>':'Subject:')+'</span>'+
+    '<span>Batch: <b>'+esc(data.batchName)+'</b></span>'+
+    '<span>Month: <b>'+esc(data.month)+'</b></span>'+
+  '</div>';
+}
+function note(){
+  return '<div class="att-note">[Note for Mentor : Please count the number of attendance manually and review with the sheet]</div>';
+}
+function wm(){
+  return '<div class="watermark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200">'+
+    '<text x="150" y="120" text-anchor="middle" font-family="Arial Black,sans-serif" '+
+    'font-size="160" font-weight="900" fill="#5b9bd5">VC</text></svg></div>';
+}
+function esc(s){
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>
